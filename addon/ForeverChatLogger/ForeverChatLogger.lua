@@ -84,7 +84,9 @@ frame:SetScript("OnEvent", function(self, event, ...)
         if (event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_LOGIN") and not hasAnnounced then
             hasAnnounced = true
             if DEFAULT_CHAT_FRAME then
-                DEFAULT_CHAT_FRAME:AddMessage("|cff00e5ff[WoW Chat Translator]|r Addon activo (/chatlog ON). Escribe |cffFFD100/translator|r para ayuda.")
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00e5ff[WoW Chat Translator]|r Addon activo (/chatlog ON).")
+                DEFAULT_CHAT_FRAME:AddMessage("|cffFFD100Aviso:|r Requiere la aplicacion de escritorio gratuita para traducir en tiempo real.")
+                DEFAULT_CHAT_FRAME:AddMessage("|cff00ff00Descarga en:|r |cfffff0c0github.com/GabrielGlezG/wow-chat-translator/releases|r")
             end
         end
         return
@@ -122,9 +124,10 @@ SlashCmdList["WOWCHATTRANSLATOR"] = function(msg)
         local statusColor = LoggingChat() and "|cff00ff00ACTIVO|r" or "|cffff0000INACTIVO|r"
         DEFAULT_CHAT_FRAME:AddMessage("|cff00e5ff=== WoW Chat Translator (ForeverChatLogger) ===|r")
         DEFAULT_CHAT_FRAME:AddMessage(" Estado del logger: " .. statusColor .. " | Cargas: " .. (ForeverChatLoggerDB.loadCount or 1))
-        DEFAULT_CHAT_FRAME:AddMessage(" Vaciados automáticos a disco: " .. (ForeverChatLoggerDB.flushCount or 0))
+        DEFAULT_CHAT_FRAME:AddMessage(" Vaciados automaticos a disco: " .. (ForeverChatLoggerDB.flushCount or 0))
+        DEFAULT_CHAT_FRAME:AddMessage(" |cffFFD100App companera requerida:|r |cff00ff00github.com/GabrielGlezG/wow-chat-translator/releases|r")
         DEFAULT_CHAT_FRAME:AddMessage(" Comandos disponibles:")
-        DEFAULT_CHAT_FRAME:AddMessage("   |cffFFD100/translator status|r - Muestra este estado")
+        DEFAULT_CHAT_FRAME:AddMessage("   |cffFFD100/translator status|r - Muestra este estado y enlace de descarga")
         DEFAULT_CHAT_FRAME:AddMessage("   |cffFFD100/translator flush|r  - Fuerza vaciado inmediato a disco")
         DEFAULT_CHAT_FRAME:AddMessage("   |cffFFD100/translator on/off|r - Enciende o apaga el logging")
     end
