@@ -315,6 +315,7 @@ def parse_chat_line(
     allowed_channels: list[str] | None = None,
     ignored_channels: list[str] | None = None,
     player_name: str = "",
+    translation_mode: str = "es_to_en",
 ) -> ChatMessage | None:
     """
     Analiza una línea de WoWChatLog.txt.
@@ -384,9 +385,16 @@ def parse_chat_line(
     if is_own_player_sender(sender, player_name):
         return None
 
-    # Ignorar mensajes que ya están en español (diálogos locales de NPCs o jugadores que no requieren traducción)
-    if is_obviously_spanish(message):
-        return None
+    # Ignorar mensajes según el modo de traducción y lengua nativa del jugador:
+    if translation_mode == "es_to_en":
+        # Usuario hispano: descarta mensajes que ya estén en español
+        if is_obviously_spanish(message):
+            return None
+    elif translation_mode == "en_to_es":
+        # Usuario angloparlante: descarta mensajes que ya estén en inglés (solo traduce los de español a inglés)
+        if not is_obviously_spanish(message):
+            return None
+    # En modo 'auto' no se descarta ningún idioma conversacional válido
 
     # Ahorro de tokens: ignorar mensajes sin texto conversacional (ej. links puros de misión/ítem)
     if not should_translate_message(message):
@@ -449,6 +457,10 @@ class ChatLogWatcher(QThread):
         """Actualiza dinámicamente el nombre del jugador para el filtrado."""
         self.config["player_name"] = name.strip()
 
+    def set_translation_mode(self, mode: str) -> None:
+        """Actualiza dinámicamente el modo de traducción ('es_to_en', 'en_to_es', 'auto')."""
+        self.config["translation_mode"] = mode
+
     def set_log_path(self, new_path: Path | str) -> None:
         """Actualiza dinámicamente la ruta de WoWChatLog.txt en caliente."""
         with self._read_lock:
@@ -474,6 +486,7 @@ class ChatLogWatcher(QThread):
         allowed = self.config.get("allowed_channels")
         ignored = self.config.get("ignored_channels")
         player_name = str(self.config.get("player_name", ""))
+        mode = str(self.config.get("translation_mode", "es_to_en"))
 
         try:
             parsed = parse_chat_line(
@@ -481,11 +494,12 @@ class ChatLogWatcher(QThread):
                 allowed_channels=allowed,
                 ignored_channels=ignored,
                 player_name=player_name,
+                translation_mode=mode,
             )
             if parsed is None:
                 return None
 
-            translated = self.translator.translate_incoming(parsed.original_text)
+            translated = self.translator.translate_incoming(parsed.original_text, mode=mode)
             final_msg = ChatMessage(
                 timestamp=parsed.timestamp,
                 channel=parsed.channel,
@@ -513,6 +527,7 @@ class ChatLogWatcher(QThread):
             allowed = self.config.get("allowed_channels")
             ignored = self.config.get("ignored_channels")
             player_name = str(self.config.get("player_name", ""))
+            mode = str(self.config.get("translation_mode", "es_to_en"))
 
             candidates: list[str] = []
             for raw_line in tail_lines:
@@ -522,6 +537,7 @@ class ChatLogWatcher(QThread):
                         allowed_channels=allowed,
                         ignored_channels=ignored,
                         player_name=player_name,
+                        translation_mode=mode,
                     )
                     is not None
                 ):

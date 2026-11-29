@@ -161,6 +161,9 @@ class HotkeyHandler(QObject):
         super().__init__()
         self.config = config or load_config()
         self.translator = translator or get_translator()
+        self.translation_mode: str = str(
+            self.config.get("translation_mode", "es_to_en")
+        )
         self._lock = threading.Lock()
         self._running = False
         self._paused = False
@@ -177,6 +180,11 @@ class HotkeyHandler(QObject):
     def set_hotkey_enabled(self, enabled: bool) -> None:
         """Activa o desactiva el atajo global Alt+T para evitar cualquier solapamiento con el juego."""
         self._hotkey_enabled = enabled
+
+    def set_translation_mode(self, mode: str) -> None:
+        """Actualiza el modo de traducción ('es_to_en', 'en_to_es', 'auto')."""
+        self.translation_mode = mode
+        self.config["translation_mode"] = mode
 
     def set_paused(self, paused: bool) -> None:
         """Activa o desactiva la pausa de traducción."""
@@ -357,13 +365,20 @@ class HotkeyHandler(QObject):
     def translate_active_chat_box(self, refocus_wow: bool = False) -> str | None:
         """
         Toma el texto de la caja de chat activa de WoW (Ctrl+A / Shift+Home -> Ctrl+C),
-        lo traduce de ES -> EN gamer natural y lo pega (Ctrl+V) sin presionar Enter.
+        lo traduce según el modo configurado (ES->EN o EN->ES) y lo pega (Ctrl+V) sin presionar Enter.
         """
         if not self._lock.acquire(blocking=False):
             return None
 
+        mode = self.translation_mode
+        dir_label = (
+            "ES ➔ EN"
+            if mode == "es_to_en"
+            else ("EN ➔ ES" if mode == "en_to_es" else "Auto ⇄")
+        )
+
         try:
-            self.status_notice.emit("Capturando texto del chat (ES -> EN)...")
+            self.status_notice.emit(f"Capturando texto del chat ({dir_label})...")
             if refocus_wow:
                 focus_wow_window()
             else:
@@ -385,7 +400,7 @@ class HotkeyHandler(QObject):
                 return None
 
             self.status_notice.emit(f"Traduciendo: {captured_text[:42]}...")
-            translated = self.translator.translate_outgoing(captured_text)
+            translated = self.translator.translate_outgoing(captured_text, mode=mode)
             if not translated:
                 self.status_notice.emit("No se pudo traducir el mensaje.")
                 return None
@@ -399,13 +414,14 @@ class HotkeyHandler(QObject):
             _send_ctrl_chord(VK_V, hold_s=0.035)
             time.sleep(0.04)
 
+            eff_label = "ES->EN" if mode == "es_to_en" else ("EN->ES" if mode == "en_to_es" else "Auto")
             self.outgoing_translated.emit(captured_text, translated)
             self.status_notice.emit(
-                f"ES->EN ({self.translator.last_latency_ms:.0f}ms): {translated}"
+                f"{eff_label} ({self.translator.last_latency_ms:.0f}ms): {translated}"
             )
             return translated
         except Exception as exc:
-            logger.warning("Error durante traducción ES->EN: %s", exc)
+            logger.warning("Error durante traducción saliente: %s", exc)
             self.status_notice.emit(f"Error al traducir salida: {exc}")
             return None
         finally:

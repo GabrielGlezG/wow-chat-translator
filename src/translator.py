@@ -348,6 +348,9 @@ class WoWTranslator:
         self.temperature: float = float(llm_cfg.get("temperature", 0.1))
         self.max_output_tokens: int = int(llm_cfg.get("max_output_tokens", 96))
         self.thinking_budget: int = int(llm_cfg.get("thinking_budget", 0))
+        self.translation_mode: str = str(
+            self.config.get("translation_mode", "es_to_en")
+        )
 
         self.local_engine = LocalOfflineEngine()
 
@@ -509,8 +512,13 @@ class WoWTranslator:
                     return replacement
         return None
 
-    def translate_incoming(self, text: str) -> str:
-        """Traduce un mensaje de chat entrante (EN -> ES) preservando enlaces y jerga."""
+    def set_translation_mode(self, mode: str) -> None:
+        """Actualiza el modo de traducción ('es_to_en', 'en_to_es', 'auto')."""
+        self.translation_mode = mode
+        self.config["translation_mode"] = mode
+
+    def translate_en_to_es(self, text: str) -> str:
+        """Traduce del inglés al español (EN -> ES) preservando enlaces y jerga."""
         start = time.perf_counter()
         raw = text.strip()
         if not should_translate_message(raw):
@@ -541,7 +549,7 @@ class WoWTranslator:
                     self.last_latency_ms = (time.perf_counter() - start) * 1000.0
                     return result
             except Exception as exc:
-                logger.warning("Error en motor local al traducir entrante: %s", exc)
+                logger.warning("Error en motor local al traducir EN->ES: %s", exc)
 
         # 2. Si el proveedor es 'gemini' y tenemos cliente
         if self._client is not None:
@@ -557,11 +565,11 @@ class WoWTranslator:
                     return result
             except FuturesTimeoutError:
                 logger.warning(
-                    "Timeout (> %.1fs) traduciendo mensaje entrante con Gemini.",
+                    "Timeout (> %.1fs) traduciendo EN->ES con Gemini.",
                     self.timeout_seconds,
                 )
             except Exception as exc:
-                logger.warning("Error en API al traducir mensaje entrante: %s", exc)
+                logger.warning("Error en API al traducir EN->ES: %s", exc)
 
         # 3. Respaldo salvavidas en motor local si falló la API
         if self.local_engine.is_available():
@@ -573,7 +581,7 @@ class WoWTranslator:
                     self.last_latency_ms = (time.perf_counter() - start) * 1000.0
                     return result
             except Exception as exc:
-                logger.warning("Error en motor local de respaldo: %s", exc)
+                logger.warning("Error en motor local de respaldo EN->ES: %s", exc)
 
         # 4. Fallback determinista offline
         fallback_masked = self._offline_fallback("EN->ES", masked_info.masked)
@@ -586,8 +594,8 @@ class WoWTranslator:
         self.last_latency_ms = (time.perf_counter() - start) * 1000.0
         return raw
 
-    def translate_outgoing(self, text: str) -> str:
-        """Traduce un mensaje saliente escrito por el jugador (ES -> EN gamer natural)."""
+    def translate_es_to_en(self, text: str) -> str:
+        """Traduce del español al inglés (ES -> EN gamer) preservando enlaces y jerga."""
         start = time.perf_counter()
         raw = text.strip()
         if not should_translate_message(raw):
@@ -611,7 +619,7 @@ class WoWTranslator:
                     self.last_latency_ms = (time.perf_counter() - start) * 1000.0
                     return result
             except Exception as exc:
-                logger.warning("Error en motor local al traducir saliente: %s", exc)
+                logger.warning("Error en motor local al traducir ES->EN: %s", exc)
 
         # 2. Si el proveedor es 'gemini' y tenemos cliente
         if self._client is not None:
@@ -627,11 +635,11 @@ class WoWTranslator:
                     return result
             except FuturesTimeoutError:
                 logger.warning(
-                    "Timeout (> %.1fs) traduciendo mensaje saliente con Gemini.",
+                    "Timeout (> %.1fs) traduciendo ES->EN con Gemini.",
                     self.timeout_seconds,
                 )
             except Exception as exc:
-                logger.warning("Error en API al traducir mensaje saliente: %s", exc)
+                logger.warning("Error en API al traducir ES->EN: %s", exc)
 
         # 3. Respaldo salvavidas en motor local si falló la API
         if self.local_engine.is_available():
@@ -643,7 +651,7 @@ class WoWTranslator:
                     self.last_latency_ms = (time.perf_counter() - start) * 1000.0
                     return result
             except Exception as exc:
-                logger.warning("Error en motor local de respaldo: %s", exc)
+                logger.warning("Error en motor local de respaldo ES->EN: %s", exc)
 
         # 4. Fallback determinista offline
         fallback_masked = self._offline_fallback("ES->EN", masked_info.masked)
@@ -655,6 +663,42 @@ class WoWTranslator:
 
         self.last_latency_ms = (time.perf_counter() - start) * 1000.0
         return raw
+
+    def translate_incoming(self, text: str, mode: str | None = None) -> str:
+        """
+        Traduce un mensaje de chat entrante según el modo activo:
+        - 'es_to_en' (usuario hispano): traduce entrante de inglés a español (EN -> ES).
+        - 'en_to_es' (usuario angloparlante): traduce entrante de español a inglés (ES -> EN).
+        - 'auto' (bidireccional): detecta idioma automáticamente.
+        """
+        active_mode = mode or self.translation_mode
+        if active_mode == "en_to_es":
+            return self.translate_es_to_en(text)
+        elif active_mode == "auto":
+            from src.watcher import is_obviously_spanish
+            if is_obviously_spanish(text):
+                return self.translate_es_to_en(text)
+            return self.translate_en_to_es(text)
+        else:
+            return self.translate_en_to_es(text)
+
+    def translate_outgoing(self, text: str, mode: str | None = None) -> str:
+        """
+        Traduce un mensaje saliente escrito por el jugador según el modo activo:
+        - 'es_to_en' (usuario hispano): traduce saliente de español a inglés gamer (ES -> EN).
+        - 'en_to_es' (usuario angloparlante): traduce saliente de inglés a español (EN -> ES).
+        - 'auto' (bidireccional): detecta idioma automáticamente.
+        """
+        active_mode = mode or self.translation_mode
+        if active_mode == "en_to_es":
+            return self.translate_en_to_es(text)
+        elif active_mode == "auto":
+            from src.watcher import is_obviously_spanish
+            if is_obviously_spanish(text):
+                return self.translate_es_to_en(text)
+            return self.translate_en_to_es(text)
+        else:
+            return self.translate_es_to_en(text)
 
     def translate_chat_image(
         self, png_bytes: bytes
@@ -751,11 +795,21 @@ def get_translator() -> WoWTranslator:
     return _default_translator
 
 
-def translate_incoming(text: str) -> str:
-    """Función de nivel de módulo para traducir chat entrante (EN -> ES)."""
-    return get_translator().translate_incoming(text)
+def translate_incoming(text: str, mode: str | None = None) -> str:
+    """Función de nivel de módulo para traducir chat entrante."""
+    return get_translator().translate_incoming(text, mode=mode)
 
 
-def translate_outgoing(text: str) -> str:
-    """Función de nivel de módulo para traducir chat saliente (ES -> EN)."""
-    return get_translator().translate_outgoing(text)
+def translate_outgoing(text: str, mode: str | None = None) -> str:
+    """Función de nivel de módulo para traducir chat saliente."""
+    return get_translator().translate_outgoing(text, mode=mode)
+
+
+def translate_en_to_es(text: str) -> str:
+    """Función de nivel de módulo para traducir directamente de inglés a español (EN -> ES)."""
+    return get_translator().translate_en_to_es(text)
+
+
+def translate_es_to_en(text: str) -> str:
+    """Función de nivel de módulo para traducir directamente de español a inglés (ES -> EN)."""
+    return get_translator().translate_es_to_en(text)

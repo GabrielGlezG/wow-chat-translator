@@ -27,6 +27,7 @@ load_dotenv(BUNDLE_ROOT / ".env")
 DEFAULT_CONFIG: dict[str, Any] = {
     "wow_chat_log_path": "C:/Program Files (x86)/World of Warcraft/_forever_/Logs/WoWChatLog.txt",
     "player_name": "",
+    "translation_mode": "es_to_en",  # "es_to_en", "en_to_es", o "auto"
     "allowed_channels": [
         "Grupo",
         "Party",

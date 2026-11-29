@@ -8,6 +8,7 @@ import time
 from PySide6.QtWidgets import QApplication
 import pytest
 
+from src.hotkey_handler import HotkeyHandler
 from src.overlay import ChatOverlay
 from src.translator import (
     WoWTranslator,
@@ -285,3 +286,107 @@ def test_overlay_window_anchoring_and_tracking(qapp: QApplication, tmp_path: Pat
     assert overlay._chat_y == 215
 
     overlay.close()
+
+
+def test_bidirectional_translation_modes() -> None:
+    translator = WoWTranslator()
+
+    # 1. Modo por defecto 'es_to_en' (jugador hispanohablante)
+    translator.set_translation_mode("es_to_en")
+    in_es = translator.translate_incoming("wait a sec oom")
+    assert any(w in in_es.lower() for w in ("esperen", "espera", "maná", "mana", "seg", "oom"))
+    out_en = translator.translate_outgoing("esperen que no tengo maná")
+    assert any(w in out_en.lower() for w in ("wait", "oom", "mana", "sec"))
+
+    # 2. Modo 'en_to_es' (jugador angloparlante)
+    translator.set_translation_mode("en_to_es")
+    # Mensaje entrante en español -> se traduce al inglés para el jugador angloparlante
+    in_en = translator.translate_incoming("esperen que no tengo maná")
+    assert any(w in in_en.lower() for w in ("wait", "oom", "mana", "sec"))
+    # Mensaje saliente en inglés -> se traduce al español para enviar a WoW
+    out_es = translator.translate_outgoing("wait a sec oom")
+    assert any(w in out_es.lower() for w in ("esperen", "espera", "maná", "mana", "seg", "oom"))
+
+    # 3. Modo 'auto' (bidireccional inteligente)
+    translator.set_translation_mode("auto")
+    auto_es = translator.translate_incoming("wait a sec oom")
+    assert any(w in auto_es.lower() for w in ("esperen", "espera", "maná", "mana", "seg", "oom"))
+    auto_en = translator.translate_incoming("esperen que no tengo maná")
+    assert any(w in auto_en.lower() for w in ("wait", "oom", "mana", "sec"))
+
+
+def test_watcher_filtering_bidirectional_modes() -> None:
+    es_line = "11/21 18:42:10.125  [Grupo] [Juancho]: hola amigos no jalen todavia esperen\n"
+    en_line = "11/21 18:42:10.125  [Grupo] [Ironclad]: hey wait a sec healer oom don't pull\n"
+
+    # En modo 'es_to_en' (hispano): descarta español, acepta inglés
+    parsed_es_mode_es = parse_chat_line(es_line, translation_mode="es_to_en")
+    assert parsed_es_mode_es is None
+    parsed_es_mode_en = parse_chat_line(en_line, translation_mode="es_to_en")
+    assert parsed_es_mode_en is not None
+    assert parsed_es_mode_en.sender == "Ironclad"
+
+    # En modo 'en_to_es' (inglés): descarta inglés, acepta español
+    parsed_en_mode_en = parse_chat_line(en_line, translation_mode="en_to_es")
+    assert parsed_en_mode_en is None
+    parsed_en_mode_es = parse_chat_line(es_line, translation_mode="en_to_es")
+    assert parsed_en_mode_es is not None
+    assert parsed_en_mode_es.sender == "Juancho"
+
+    # En modo 'auto': acepta ambos idiomas
+    parsed_auto_es = parse_chat_line(es_line, translation_mode="auto")
+    assert parsed_auto_es is not None
+    parsed_auto_en = parse_chat_line(en_line, translation_mode="auto")
+    assert parsed_auto_en is not None
+
+
+def test_overlay_translation_mode_switching(qapp: QApplication, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.json"
+    cfg = {"translation_mode": "es_to_en", "overlay": {}}
+    overlay = ChatOverlay(config=cfg, config_path=cfg_path)
+
+    # Estado inicial es_to_en
+    assert overlay.translation_mode == "es_to_en"
+    assert "ES ➔ EN" in overlay.btn_mode_toggle.text()
+
+    # Capturar señal
+    modes_emitted = []
+    overlay.translation_mode_changed.connect(modes_emitted.append)
+
+    # Alternar a en_to_es
+    overlay.set_translation_mode("en_to_es")
+    assert overlay.translation_mode == "en_to_es"
+    assert "EN ➔ ES" in overlay.btn_mode_toggle.text()
+    assert overlay.btn_settings_mode_en_es.isChecked()
+    assert overlay.btn_quick_mode_en_es.isChecked()
+    assert "Type in English" in overlay.lbl_quick_hint.text()
+    assert "Translate EN ➔ ES" in overlay.btn_send_quick.text()
+
+    # Outgoing translation tag en en_to_es
+    overlay.add_outgoing_translation("wait a sec oom", "esperen sin mana oom")
+    assert overlay.messages[-1].channel == "You -> ES"
+
+    # Alternar a auto
+    overlay.set_translation_mode("auto")
+    assert overlay.translation_mode == "auto"
+    assert "Auto ⇄" in overlay.btn_mode_toggle.text()
+    assert overlay.btn_settings_mode_auto.isChecked()
+    assert overlay.btn_quick_mode_auto.isChecked()
+
+    # Ciclar modo con el botón del header
+    overlay._cycle_translation_mode()
+    assert overlay.translation_mode == "es_to_en"
+    assert "ES ➔ EN" in overlay.btn_mode_toggle.text()
+
+    assert modes_emitted == ["en_to_es", "auto", "es_to_en"]
+    overlay.close()
+
+
+def test_hotkey_handler_bidirectional_modes() -> None:
+    translator = WoWTranslator()
+    handler = HotkeyHandler(translator=translator)
+
+    assert handler.translation_mode == "es_to_en"
+    handler.set_translation_mode("en_to_es")
+    assert handler.translation_mode == "en_to_es"
+    assert handler.config["translation_mode"] == "en_to_es"

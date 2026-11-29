@@ -279,6 +279,9 @@ class AppController(QObject):
         self.overlay.test_message_requested.connect(self.inject_test_message)
         self.overlay.player_name_changed.connect(self._on_player_name_changed)
         self.overlay.wow_path_changed.connect(self._on_wow_path_changed)
+        self.overlay.translation_mode_changed.connect(
+            self._on_translation_mode_changed
+        )
 
         # Señales desde HotkeyHandler
         self.hotkey_handler.toggle_move_requested.connect(self.toggle_move_mode)
@@ -306,6 +309,29 @@ class AppController(QObject):
         self.watcher.set_log_path(path_str)
         self.overlay.show_status_notice("Carpeta de WoW sincronizada.")
 
+    @Slot(str)
+    def _on_translation_mode_changed(self, mode: str) -> None:
+        self.config["translation_mode"] = mode
+        self.translator.set_translation_mode(mode)
+        self.watcher.set_translation_mode(mode)
+        self.hotkey_handler.set_translation_mode(mode)
+        if hasattr(self, "action_mode_es_en"):
+            if mode == "en_to_es":
+                self.action_mode_en_es.setChecked(True)
+            elif mode == "auto":
+                self.action_mode_auto.setChecked(True)
+            else:
+                self.action_mode_es_en.setChecked(True)
+
+    def should_filter_language(self, text: str) -> bool:
+        """Determina si un mensaje entrante debe descartarse según la lengua nativa del jugador."""
+        mode = str(self.config.get("translation_mode", "es_to_en"))
+        if mode == "es_to_en":
+            return is_obviously_spanish(text)
+        elif mode == "en_to_es":
+            return not is_obviously_spanish(text)
+        return False
+
     def _normalize_dedup_key(self, sender: str, text: str) -> str:
         clean_t = "".join(ch for ch in text.lower() if ch.isalnum())[:40]
         return clean_t
@@ -316,19 +342,21 @@ class AppController(QObject):
         self.hotkey_handler.trigger_outgoing_translation_async(refocus_wow=True)
 
     @Slot(str)
-    def _on_manual_es_en(self, spanish_text: str) -> None:
-        """Traduce un texto escrito en la pestaña Rápidas/Escribir y lo copia al portapapeles."""
-        self.overlay.show_status_notice(f"⏳ Traduciendo: {spanish_text[:36]}...")
+    def _on_manual_es_en(self, text_to_translate: str) -> None:
+        """Traduce un texto escrito en la pestaña Traducir y lo copia al portapapeles."""
+        mode = str(self.config.get("translation_mode", "es_to_en"))
+        dir_label = "ES ➔ EN" if mode == "es_to_en" else ("EN ➔ ES" if mode == "en_to_es" else "Auto ⇄")
+        self.overlay.show_status_notice(f"⏳ Traduciendo ({dir_label}): {text_to_translate[:36]}...")
 
         def _worker() -> None:
-            translated = self.translator.translate_outgoing(spanish_text)
+            translated = self.translator.translate_outgoing(text_to_translate, mode=mode)
             if translated:
                 try:
                     pyperclip.copy(translated)
                 except Exception:
                     pass
                 self.hotkey_handler.outgoing_translated.emit(
-                    spanish_text, translated
+                    text_to_translate, translated
                 )
                 self.hotkey_handler.status_notice.emit(
                     f'Copiado al portapapeles: "{translated}"'
@@ -339,13 +367,13 @@ class AppController(QObject):
                 )
 
         threading.Thread(
-            target=_worker, name="wow-manual-es-en", daemon=True
+            target=_worker, name="wow-manual-translate", daemon=True
         ).start()
 
     @Slot()
     def inject_test_message(self) -> None:
-        """Inyecta un mensaje realista de prueba en inglés en el log de WoW y fuerza su lectura."""
-        test_pool = [
+        """Inyecta un mensaje realista de prueba en el log de WoW y fuerza su lectura."""
+        test_pool_en = [
             ("[Grupo] [Thunderfury]: hey healer oom need to drink a sec", "Thunderfury"),
             ("Shadowpriest te susurra: do you want to join our raid for Onyxia tonight?", "Shadowpriest"),
             ("[Hermandad] [Elunepriest]: don't pull yet, tank has high lag spike", "Elunepriest"),
@@ -354,8 +382,19 @@ class AppController(QObject):
             ("[Grupo] [Ironclad]: rogue please sap the humanoid on the left mark square", "Ironclad"),
             ("Redsy Deadsy te susurra: are you ready for the dungeon run now?", "Redsy Deadsy"),
         ]
+        test_pool_es = [
+            ("[Grupo] [Juancho]: esperen un segundo que estoy sin mana oom", "Juancho"),
+            ("Sombra te susurra: vienes a la mazmorra con nosotros ahora?", "Sombra"),
+            ("[Hermandad] [Paladinito]: no jalen todavia, el tanque tiene lagazo", "Paladinito"),
+            ("Brujo te susurra: gracias por el agua y comida, mala mia ese wipe", "Brujo"),
+            ("[Banda] [Lider]: todos juntos atras del boss, cuidado con el coletazo", "Lider"),
+            ("[Grupo] [Picaro]: voy a zapear al humanoide de la izquierda", "Picaro"),
+            ("Tanquesito te susurra: estas listo para la mazmorra ahora?", "Tanquesito"),
+        ]
 
-        raw_template, sender = random.choice(test_pool)
+        mode = str(self.config.get("translation_mode", "es_to_en"))
+        pool = test_pool_es if mode == "en_to_es" else test_pool_en
+        raw_template, sender = random.choice(pool)
         now_str = datetime.now().strftime("%m/%d %H:%M:%S.%f")[:-3]
         log_line = f"{now_str}  {raw_template}\n"
 
@@ -379,7 +418,7 @@ class AppController(QObject):
             return
         if is_likely_npc_sender(msg.sender, msg.original_text):
             return
-        if is_obviously_spanish(msg.original_text):
+        if self.should_filter_language(msg.original_text):
             return
         key = self._normalize_dedup_key(msg.sender, msg.original_text)
         if key in self._seen_keys:
@@ -398,7 +437,7 @@ class AppController(QObject):
                 continue
             if is_likely_npc_sender(sender, orig):
                 continue
-            if is_obviously_spanish(orig):
+            if self.should_filter_language(orig):
                 continue
             key = self._normalize_dedup_key(sender, orig)
             if key in self._seen_keys:
@@ -513,7 +552,7 @@ class AppController(QObject):
                             chan, sender, body = parsed_info
                             if is_likely_npc_sender(sender, body):
                                 continue
-                            if is_obviously_spanish(body):
+                            if self.should_filter_language(body):
                                 continue
                             if is_own_player_sender(sender, pname):
                                 continue
@@ -571,6 +610,37 @@ class AppController(QObject):
         )
         self.action_bilingual.triggered.connect(self.overlay.toggle_bilingual_mode)
         self.tray_menu.addAction(self.action_bilingual)
+
+        self.mode_menu = self.tray_menu.addMenu("🌐 Dirección de traducción")
+        from PySide6.QtGui import QActionGroup
+        self.mode_action_group = QActionGroup(self.tray_menu)
+        self.mode_action_group.setExclusive(True)
+
+        self.action_mode_es_en = QAction("ES ➔ EN (Hispanohablante)", self.tray_menu)
+        self.action_mode_es_en.setCheckable(True)
+        self.action_mode_es_en.triggered.connect(lambda: self.overlay.set_translation_mode("es_to_en"))
+        self.mode_action_group.addAction(self.action_mode_es_en)
+        self.mode_menu.addAction(self.action_mode_es_en)
+
+        self.action_mode_en_es = QAction("EN ➔ ES (English Player)", self.tray_menu)
+        self.action_mode_en_es.setCheckable(True)
+        self.action_mode_en_es.triggered.connect(lambda: self.overlay.set_translation_mode("en_to_es"))
+        self.mode_action_group.addAction(self.action_mode_en_es)
+        self.mode_menu.addAction(self.action_mode_en_es)
+
+        self.action_mode_auto = QAction("Auto ⇄ (Bidireccional)", self.tray_menu)
+        self.action_mode_auto.setCheckable(True)
+        self.action_mode_auto.triggered.connect(lambda: self.overlay.set_translation_mode("auto"))
+        self.mode_action_group.addAction(self.action_mode_auto)
+        self.mode_menu.addAction(self.action_mode_auto)
+
+        curr_mode = self.config.get("translation_mode", "es_to_en")
+        if curr_mode == "en_to_es":
+            self.action_mode_en_es.setChecked(True)
+        elif curr_mode == "auto":
+            self.action_mode_auto.setChecked(True)
+        else:
+            self.action_mode_es_en.setChecked(True)
 
         self.action_pause = QAction("⏸ Pausar traducción", self.tray_menu)
         self.action_pause.setCheckable(True)
