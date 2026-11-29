@@ -1,1 +1,2 @@
 ddfff9e830420a1133f8db6344f90abeee1090eb33d4cc6493cd40ba6068eda6  WoWChatTranslator-v1.0.1-Portable.zip
+3830e0e972ebb81ce68c13503640028a55ec103d5a2dd14c64e86e7c16cc3631  ForeverChatLogger-v1.0.1.zip

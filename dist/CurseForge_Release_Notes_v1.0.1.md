@@ -1,20 +1,22 @@
 # WoW Chat Translator (ForeverChatLogger) v1.0.1
 
-### 🇪🇸 Español - Registro de cambios (Changelog v1.0.1)
-- 📢 **Aviso en el chat del juego:** Ahora el addon notifica automáticamente al iniciar sesión que requiere la aplicación de escritorio gratuita para mostrar las traducciones en pantalla, incluyendo el enlace directo a GitHub.
-- ⚙️ **Comando `/translator` actualizado:** Se añadió el enlace de descarga oficial dentro de la ayuda del comando en el chat.
-- 🛠️ **Optimización interna:** Versión 1.0.1 sincronizada con el cliente de WoW.
+### 🇪🇸 Español
+**ForeverChatLogger** es el addon ligero para World of Warcraft (compatible con WoW Forever, WotLK 3.3.5a y clientes Classic/Retail) que activa y vacía en tiempo real `/chatlog` a disco para permitir la traducción instantánea de chat mediante la aplicación de escritorio **WoW Chat Translator**.
 
-> 💡 **Nota importante:** Para ver las traducciones dentro del juego necesitas ejecutar la aplicación de escritorio gratuita y 100% offline **WoW Chat Translator**:  
-> 👉 [Descargar WoW Chat Translator en GitHub](https://github.com/GabrielGlezG/wow-chat-translator/releases)
+#### Características:
+- **100% Legal y Seguro (Anti-Cheat):** No toca memoria, no inyecta DLLs y no interactúa con procesos externos.
+- **Vaciado inteligente:** Debouncer a los 0.20s de cada evento de chat para entrega instantánea de mensajes.
+- **Multiversión:** Compatible con `C_Timer` y fallback automático con frame `OnUpdate`.
+- **Comandos dentro del juego:** `/translator status`, `/translator on`, `/translator off`, `/translator flush`.
+
+> 💡 **Nota importante:** Para ver las traducciones dentro del juego necesitas ejecutar la aplicación de escritorio gratuita y 100% offline **WoW Chat Translator**:
+> [Descargar WoW Chat Translator en GitHub](https://github.com/GabrielGlezG/wow-chat-translator/releases)
 
 ---
 
-### 🇬🇧 English - Changelog (v1.0.1)
-- 📢 **In-game Chat Notice:** Added automatic notification upon login informing players that the companion desktop app is required to view translations, including the direct GitHub release link.
-- ⚙️ **Updated `/translator` Command:** In-game status command now displays the companion app download link.
-- 🛠️ **Internal Cleanup:** Bumped TOC version to 1.0.1.
+### 🇬🇧 English
+**ForeverChatLogger** is the companion lightweight World of Warcraft Addon that maintains and debounces `/chatlog` to disk in real-time, enabling instantaneous offline translation via the **WoW Chat Translator** desktop overlay application.
 
 - **File:** `ForeverChatLogger-v1.0.1.zip`
 - **SHA-256:** `3830e0e972ebb81ce68c13503640028a55ec103d5a2dd14c64e86e7c16cc3631`
-- **Size:** `2.97 KB`
+- **Size:** `3.0 KB`
