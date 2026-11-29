@@ -28,6 +28,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "wow_chat_log_path": "C:/Program Files (x86)/World of Warcraft/_forever_/Logs/WoWChatLog.txt",
     "player_name": "",
     "translation_mode": "es_to_en",  # "es_to_en", "en_to_es", o "auto"
+    "ui_language": "es",  # "es" o "en"
     "allowed_channels": [
         "Grupo",
         "Party",
@@ -88,6 +89,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "show_original_en": False,
         "auto_fade": True,
         "auto_fade_seconds": 35,
+        "translation_mode": "es_to_en",
+        "ui_language": "es",
         "enabled_channel_filters": {
             "Grupo": True,
             "Susurro": True,

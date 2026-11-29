@@ -282,6 +282,7 @@ class AppController(QObject):
         self.overlay.translation_mode_changed.connect(
             self._on_translation_mode_changed
         )
+        self.overlay.ui_language_changed.connect(self._on_ui_language_changed)
 
         # Señales desde HotkeyHandler
         self.hotkey_handler.toggle_move_requested.connect(self.toggle_move_mode)
@@ -322,6 +323,15 @@ class AppController(QObject):
                 self.action_mode_auto.setChecked(True)
             else:
                 self.action_mode_es_en.setChecked(True)
+
+    @Slot(str)
+    def _on_ui_language_changed(self, lang: str) -> None:
+        self.config["ui_language"] = lang
+        if hasattr(self, "action_lang_es") and hasattr(self, "action_lang_en"):
+            if lang == "en":
+                self.action_lang_en.setChecked(True)
+            else:
+                self.action_lang_es.setChecked(True)
 
     def should_filter_language(self, text: str) -> bool:
         """Determina si un mensaje entrante debe descartarse según la lengua nativa del jugador."""
@@ -641,6 +651,28 @@ class AppController(QObject):
             self.action_mode_auto.setChecked(True)
         else:
             self.action_mode_es_en.setChecked(True)
+
+        self.lang_menu = self.tray_menu.addMenu("🗣️ Idioma UI / Language")
+        self.lang_action_group = QActionGroup(self.tray_menu)
+        self.lang_action_group.setExclusive(True)
+
+        self.action_lang_es = QAction("🇪🇸 Español", self.tray_menu)
+        self.action_lang_es.setCheckable(True)
+        self.action_lang_es.triggered.connect(lambda: self.overlay.set_ui_language("es"))
+        self.lang_action_group.addAction(self.action_lang_es)
+        self.lang_menu.addAction(self.action_lang_es)
+
+        self.action_lang_en = QAction("🇬🇧 English", self.tray_menu)
+        self.action_lang_en.setCheckable(True)
+        self.action_lang_en.triggered.connect(lambda: self.overlay.set_ui_language("en"))
+        self.lang_action_group.addAction(self.action_lang_en)
+        self.lang_menu.addAction(self.action_lang_en)
+
+        curr_lang = self.config.get("ui_language", "es")
+        if curr_lang == "en":
+            self.action_lang_en.setChecked(True)
+        else:
+            self.action_lang_es.setChecked(True)
 
         self.action_pause = QAction("⏸ Pausar traducción", self.tray_menu)
         self.action_pause.setCheckable(True)

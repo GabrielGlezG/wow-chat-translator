@@ -82,6 +82,23 @@ CHANNEL_FILTER_GROUPS: dict[str, tuple[str, ...]] = {
     "Decir": ("decir", "say", "gritar", "yell"),
 }
 
+CHANNEL_DISPLAY_NAMES: dict[str, dict[str, str]] = {
+    "es": {
+        "Grupo": "Grupo",
+        "Susurro": "Susurro",
+        "Hermandad": "Hermandad",
+        "Banda": "Banda",
+        "Decir": "Decir",
+    },
+    "en": {
+        "Grupo": "Party",
+        "Susurro": "Whisper",
+        "Hermandad": "Guild",
+        "Banda": "Raid",
+        "Decir": "Say",
+    },
+}
+
 QUICK_REPLIES_ES: list[tuple[str, str]] = [
     ("OOM (Sin mana)", "wait a sec, oom"),
     ("RDY (Listo)", "rdy"),
@@ -292,6 +309,7 @@ class ChatOverlay(QWidget):
     player_name_changed = Signal(str)
     wow_path_changed = Signal(str)
     translation_mode_changed = Signal(str)
+    ui_language_changed = Signal(str)
 
     def __init__(
         self,
@@ -308,6 +326,14 @@ class ChatOverlay(QWidget):
                 "translation_mode", overlay_cfg.get("translation_mode", "es_to_en")
             )
         )
+        self.ui_language: str = str(
+            self.config.get(
+                "ui_language", overlay_cfg.get("ui_language", "es")
+            )
+        ).lower()
+        if self.ui_language not in ("es", "en"):
+            self.ui_language = "es"
+
         self.max_messages: int = max(int(overlay_cfg.get("max_messages", 60)), 60)
         self.font_family: str = str(overlay_cfg.get("font_family", "Segoe UI"))
         self.font_size: int = int(overlay_cfg.get("font_size", 11))
@@ -527,6 +553,7 @@ class ChatOverlay(QWidget):
 
         self.quick_input.installEventFilter(self)
         self.edit_player_name.installEventFilter(self)
+        self._update_all_ui_texts()
 
     def _build_chat_tab(self) -> QWidget:
         """Pestaña 1: Historial de chat traducido con Scroll vertical y botones de desplazamiento."""
@@ -571,37 +598,23 @@ class ChatOverlay(QWidget):
         chat_tools.setContentsMargins(2, 1, 2, 1)
         chat_tools.setSpacing(4)
 
-        btn_up = QPushButton("▲")
-        btn_up.setFixedWidth(24)
-        btn_up.setFixedHeight(22)
-        btn_up.setStyleSheet(TOP_BTN_STYLE)
-        btn_up.setToolTip("Subir historial")
-        btn_up.clicked.connect(lambda: self.scroll_chat_by(-90))
-        chat_tools.addWidget(btn_up)
+        self.btn_scroll_up = QPushButton("▲")
+        self.btn_scroll_up.setFixedWidth(24)
+        self.btn_scroll_up.setFixedHeight(22)
+        self.btn_scroll_up.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_scroll_up.setToolTip("Subir historial")
+        self.btn_scroll_up.clicked.connect(lambda: self.scroll_chat_by(-90))
+        chat_tools.addWidget(self.btn_scroll_up)
 
-        btn_down = QPushButton("▼")
-        btn_down.setFixedWidth(24)
-        btn_down.setFixedHeight(22)
-        btn_down.setStyleSheet(TOP_BTN_STYLE)
-        btn_down.setToolTip("Bajar al final")
-        btn_down.clicked.connect(self.scroll_to_bottom)
-        chat_tools.addWidget(btn_down)
-
-        btn_copy = QPushButton("Copiar Último")
-        btn_copy.setFixedHeight(22)
-        btn_copy.setStyleSheet(TOP_BTN_STYLE)
-        btn_copy.setToolTip("Copiar último mensaje traducido al portapapeles")
-        btn_copy.clicked.connect(self.copy_last_message)
-        chat_tools.addWidget(btn_copy)
+        self.btn_scroll_down = QPushButton("▼")
+        self.btn_scroll_down.setFixedWidth(24)
+        self.btn_scroll_down.setFixedHeight(22)
+        self.btn_scroll_down.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_scroll_down.setToolTip("Bajar al final")
+        self.btn_scroll_down.clicked.connect(self.scroll_to_bottom)
+        chat_tools.addWidget(self.btn_scroll_down)
 
         chat_tools.addStretch(1)
-
-        btn_test = QPushButton("Prueba")
-        btn_test.setFixedHeight(22)
-        btn_test.setStyleSheet(TOP_BTN_STYLE)
-        btn_test.setToolTip("Inyectar mensaje de prueba en inglés")
-        btn_test.clicked.connect(self.test_message_requested.emit)
-        chat_tools.addWidget(btn_test)
         layout.addLayout(chat_tools)
         return page
 
@@ -615,9 +628,9 @@ class ChatOverlay(QWidget):
         # Fila de selección rápida de dirección
         dir_row = QHBoxLayout()
         dir_row.setSpacing(4)
-        lbl_dir = QLabel("Dirección:")
-        lbl_dir.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
-        dir_row.addWidget(lbl_dir)
+        self.lbl_dir = QLabel("Dirección:")
+        self.lbl_dir.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
+        dir_row.addWidget(self.lbl_dir)
 
         self.btn_quick_mode_es_en = QPushButton("ES ➔ EN")
         self.btn_quick_mode_es_en.setStyleSheet(TOP_BTN_STYLE)
@@ -678,9 +691,9 @@ class ChatOverlay(QWidget):
         layout.addLayout(input_row)
 
         # Respuestas rápidas instantáneas
-        lbl_qr = QLabel("Respuestas Rápidas (1 Clic y Ctrl+V en WoW):")
-        lbl_qr.setStyleSheet("color: #BBBBBB; font-size: 8pt; font-weight: bold;")
-        layout.addWidget(lbl_qr)
+        self.lbl_qr = QLabel("Respuestas Rápidas (1 Clic y Ctrl+V en WoW):")
+        self.lbl_qr.setStyleSheet("color: #BBBBBB; font-size: 8pt; font-weight: bold;")
+        layout.addWidget(self.lbl_qr)
 
         self.quick_replies_widget = QWidget()
         self.quick_replies_layout = QHBoxLayout(self.quick_replies_widget)
@@ -688,13 +701,6 @@ class ChatOverlay(QWidget):
         self.quick_replies_layout.setSpacing(4)
         self._refresh_quick_reply_buttons()
         layout.addWidget(self.quick_replies_widget)
-
-        btn_copy_last = QPushButton("Copiar Último Mensaje del Chat")
-        btn_copy_last.setFixedHeight(24)
-        btn_copy_last.setStyleSheet(TOP_BTN_STYLE)
-        btn_copy_last.setToolTip("Copia al portapapeles el último mensaje recibido")
-        btn_copy_last.clicked.connect(self.copy_last_message)
-        layout.addWidget(btn_copy_last)
 
         layout.addStretch(1)
         return page
@@ -706,9 +712,34 @@ class ChatOverlay(QWidget):
         layout.setContentsMargins(0, 2, 0, 0)
         layout.setSpacing(5)
 
-        lbl_mode = QLabel("Modo de Idioma y Traducción:")
-        lbl_mode.setStyleSheet("color: #FFD100; font-size: 8.5pt; font-weight: bold;")
-        layout.addWidget(lbl_mode)
+        # 1. Selector de Idioma de la Interfaz (UI Language)
+        self.lbl_ui_lang = QLabel("Idioma de la Interfaz (UI Language):")
+        self.lbl_ui_lang.setStyleSheet("color: #FFD100; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_ui_lang)
+
+        ui_lang_row = QHBoxLayout()
+        ui_lang_row.setSpacing(4)
+
+        self.btn_ui_lang_es = QPushButton("🇪🇸 Español")
+        self.btn_ui_lang_es.setCheckable(True)
+        self.btn_ui_lang_es.setChecked(self.ui_language == "es")
+        self.btn_ui_lang_es.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_ui_lang_es.clicked.connect(lambda: self.set_ui_language("es"))
+        ui_lang_row.addWidget(self.btn_ui_lang_es)
+
+        self.btn_ui_lang_en = QPushButton("🇬🇧 English")
+        self.btn_ui_lang_en.setCheckable(True)
+        self.btn_ui_lang_en.setChecked(self.ui_language == "en")
+        self.btn_ui_lang_en.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_ui_lang_en.clicked.connect(lambda: self.set_ui_language("en"))
+        ui_lang_row.addWidget(self.btn_ui_lang_en)
+
+        ui_lang_row.addStretch(1)
+        layout.addLayout(ui_lang_row)
+
+        self.lbl_mode = QLabel("Modo de Idioma y Traducción:")
+        self.lbl_mode.setStyleSheet("color: #FFD100; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_mode)
 
         mode_row = QHBoxLayout()
         mode_row.setSpacing(4)
@@ -746,9 +777,9 @@ class ChatOverlay(QWidget):
         mode_row.addStretch(1)
         layout.addLayout(mode_row)
 
-        lbl_c = QLabel("Canales activos (solo traduce jugadores reales, ignora NPCs):")
-        lbl_c.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
-        layout.addWidget(lbl_c)
+        self.lbl_channels = QLabel("Canales activos (solo traduce jugadores reales, ignora NPCs):")
+        self.lbl_channels.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_channels)
 
         chan_row = QHBoxLayout()
         chan_row.setSpacing(4)
@@ -766,9 +797,9 @@ class ChatOverlay(QWidget):
             chan_row.addWidget(btn)
         layout.addLayout(chan_row)
 
-        lbl_v = QLabel("Apariencia y Comportamiento:")
-        lbl_v.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
-        layout.addWidget(lbl_v)
+        self.lbl_appearance = QLabel("Apariencia y Comportamiento:")
+        self.lbl_appearance.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_appearance)
 
         vis_row = QHBoxLayout()
         vis_row.setSpacing(4)
@@ -780,20 +811,20 @@ class ChatOverlay(QWidget):
         self.btn_bilingual.clicked.connect(self.toggle_bilingual_mode)
         vis_row.addWidget(self.btn_bilingual)
 
-        btn_font_m = QPushButton("A-")
-        btn_font_m.setStyleSheet(TOP_BTN_STYLE)
-        btn_font_m.clicked.connect(lambda: self.adjust_font_size(-1))
-        vis_row.addWidget(btn_font_m)
+        self.btn_font_m = QPushButton("A-")
+        self.btn_font_m.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_font_m.clicked.connect(lambda: self.adjust_font_size(-1))
+        vis_row.addWidget(self.btn_font_m)
 
-        btn_font_p = QPushButton("A+")
-        btn_font_p.setStyleSheet(TOP_BTN_STYLE)
-        btn_font_p.clicked.connect(lambda: self.adjust_font_size(1))
-        vis_row.addWidget(btn_font_p)
+        self.btn_font_p = QPushButton("A+")
+        self.btn_font_p.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_font_p.clicked.connect(lambda: self.adjust_font_size(1))
+        vis_row.addWidget(self.btn_font_p)
 
-        btn_op = QPushButton("Fondo")
-        btn_op.setStyleSheet(TOP_BTN_STYLE)
-        btn_op.clicked.connect(self.cycle_background_opacity)
-        vis_row.addWidget(btn_op)
+        self.btn_opacity = QPushButton("Fondo")
+        self.btn_opacity.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_opacity.clicked.connect(self.cycle_background_opacity)
+        vis_row.addWidget(self.btn_opacity)
 
         layout.addLayout(vis_row)
 
@@ -822,15 +853,15 @@ class ChatOverlay(QWidget):
         opt_row2.addStretch(1)
         layout.addLayout(opt_row2)
 
-        lbl_game = QLabel("Configuración de WoW (Cero Configuración):")
-        lbl_game.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
-        layout.addWidget(lbl_game)
+        self.lbl_game = QLabel("Configuración de WoW (Cero Configuración):")
+        self.lbl_game.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_game)
 
         # Fila de Personaje
         player_row = QHBoxLayout()
         player_row.setSpacing(4)
-        lbl_p = QLabel("Personaje:")
-        lbl_p.setStyleSheet("color: #FFD100; font-size: 8.5pt;")
+        self.lbl_p = QLabel("Personaje:")
+        self.lbl_p.setStyleSheet("color: #FFD100; font-size: 8.5pt;")
         self.edit_player_name = QLineEdit()
         self.edit_player_name.setPlaceholderText("Nombre de tu personaje (ej. Aptinstall)")
         self.edit_player_name.setText(str(self.config.get("player_name", "")))
@@ -839,19 +870,19 @@ class ChatOverlay(QWidget):
             "border: 1px solid #4F5D75; border-radius: 4px; padding: 2px 6px; font-size: 8.5pt;"
         )
         self.edit_player_name.returnPressed.connect(self._on_save_player_name)
-        btn_save_p = QPushButton("Guardar")
-        btn_save_p.setStyleSheet(TOP_BTN_STYLE)
-        btn_save_p.clicked.connect(self._on_save_player_name)
-        player_row.addWidget(lbl_p)
+        self.btn_save_p = QPushButton("Guardar")
+        self.btn_save_p.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_save_p.clicked.connect(self._on_save_player_name)
+        player_row.addWidget(self.lbl_p)
         player_row.addWidget(self.edit_player_name, stretch=1)
-        player_row.addWidget(btn_save_p)
+        player_row.addWidget(self.btn_save_p)
         layout.addLayout(player_row)
 
         # Fila de Carpeta de WoW
         folder_row = QHBoxLayout()
         folder_row.setSpacing(4)
-        lbl_f = QLabel("Carpeta WoW:")
-        lbl_f.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
+        self.lbl_f = QLabel("Carpeta WoW:")
+        self.lbl_f.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
         self.lbl_path_display = QLabel()
         curr_p = Path(self.config.get("wow_chat_log_path", ""))
         try:
@@ -861,35 +892,35 @@ class ChatOverlay(QWidget):
         self.lbl_path_display.setText(f"{folder_name or 'Detectada'} (Logs/WoWChatLog.txt)")
         self.lbl_path_display.setStyleSheet("color: #88B04B; font-size: 8pt;")
         self.lbl_path_display.setToolTip(str(curr_p))
-        btn_browse = QPushButton("Cambiar...")
-        btn_browse.setStyleSheet(TOP_BTN_STYLE)
-        btn_browse.clicked.connect(self._on_browse_wow_folder)
-        folder_row.addWidget(lbl_f)
+        self.btn_browse = QPushButton("Cambiar...")
+        self.btn_browse.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_browse.clicked.connect(self._on_browse_wow_folder)
+        folder_row.addWidget(self.lbl_f)
         folder_row.addWidget(self.lbl_path_display, stretch=1)
-        folder_row.addWidget(btn_browse)
+        folder_row.addWidget(self.btn_browse)
         layout.addLayout(folder_row)
 
         # Fila de Addon ForeverChatLogger
         addon_row = QHBoxLayout()
         addon_row.setSpacing(4)
-        lbl_a = QLabel("Addon WoW:")
-        lbl_a.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
+        self.lbl_a = QLabel("Addon WoW:")
+        self.lbl_a.setStyleSheet("color: #BBBBBB; font-size: 8.5pt;")
         self.lbl_addon_status = QLabel()
         self._update_addon_status_label()
-        btn_sync_addon = QPushButton("Sincronizar Addon")
-        btn_sync_addon.setStyleSheet(TOP_BTN_STYLE)
-        btn_sync_addon.setToolTip(
+        self.btn_sync_addon = QPushButton("Sincronizar Addon")
+        self.btn_sync_addon.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_sync_addon.setToolTip(
             "Copia o actualiza el addon ForeverChatLogger directamente en Interface/AddOns/"
         )
-        btn_sync_addon.clicked.connect(self._on_sync_addon)
-        addon_row.addWidget(lbl_a)
+        self.btn_sync_addon.clicked.connect(self._on_sync_addon)
+        addon_row.addWidget(self.lbl_a)
         addon_row.addWidget(self.lbl_addon_status, stretch=1)
-        addon_row.addWidget(btn_sync_addon)
+        addon_row.addWidget(self.btn_sync_addon)
         layout.addLayout(addon_row)
 
-        lbl_anchor = QLabel("Anclaje a WoW (Ocultación Inteligente):")
-        lbl_anchor.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
-        layout.addWidget(lbl_anchor)
+        self.lbl_anchor = QLabel("Anclaje a WoW (Ocultación Inteligente):")
+        self.lbl_anchor.setStyleSheet("color: #BBBBBB; font-size: 8.5pt; font-weight: bold;")
+        layout.addWidget(self.lbl_anchor)
 
         anchor_row = QHBoxLayout()
         anchor_row.setSpacing(4)
@@ -934,17 +965,17 @@ class ChatOverlay(QWidget):
 
         snap_row = QHBoxLayout()
         snap_row.setSpacing(4)
-        btn_snap = QPushButton("Auto-Acoplar")
-        btn_snap.setStyleSheet(TOP_BTN_STYLE)
-        btn_snap.setToolTip("Detecta la posición de WoW y acopla el overlay automáticamente sobre el chat estándar del juego")
-        btn_snap.clicked.connect(self.auto_snap_to_wow)
-        snap_row.addWidget(btn_snap)
+        self.btn_snap = QPushButton("Auto-Acoplar")
+        self.btn_snap.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_snap.setToolTip("Detecta la posición de WoW y acopla el overlay automáticamente sobre el chat estándar del juego")
+        self.btn_snap.clicked.connect(self.auto_snap_to_wow)
+        snap_row.addWidget(self.btn_snap)
 
-        btn_free = QPushButton("Posición Libre")
-        btn_free.setStyleSheet(TOP_BTN_STYLE)
-        btn_free.setToolTip("Mueve el overlay al área libre media-izquierda para que no tape tus barras o habilidades")
-        btn_free.clicked.connect(self.reset_to_free_position)
-        snap_row.addWidget(btn_free)
+        self.btn_free = QPushButton("Posición Libre")
+        self.btn_free.setStyleSheet(TOP_BTN_STYLE)
+        self.btn_free.setToolTip("Mueve el overlay al área libre media-izquierda para que no tape tus barras o habilidades")
+        self.btn_free.clicked.connect(self.reset_to_free_position)
+        snap_row.addWidget(self.btn_free)
 
         layout.addLayout(snap_row)
 
@@ -956,13 +987,16 @@ class ChatOverlay(QWidget):
         try:
             installed = is_addon_installed(custom_log_path=self.config.get("wow_chat_log_path", ""))
             if installed:
-                self.lbl_addon_status.setText("Instalado ✓")
+                txt = "Installed ✓" if self.ui_language == "en" else "Instalado ✓"
+                self.lbl_addon_status.setText(txt)
                 self.lbl_addon_status.setStyleSheet("color: #88B04B; font-size: 8pt; font-weight: bold;")
             else:
-                self.lbl_addon_status.setText("No detectado ✗")
+                txt = "Not detected ✗" if self.ui_language == "en" else "No detectado ✗"
+                self.lbl_addon_status.setText(txt)
                 self.lbl_addon_status.setStyleSheet("color: #E24A4A; font-size: 8pt; font-weight: bold;")
         except Exception:
-            self.lbl_addon_status.setText("Desconocido")
+            txt = "Unknown" if self.ui_language == "en" else "Desconocido"
+            self.lbl_addon_status.setText(txt)
             self.lbl_addon_status.setStyleSheet("color: #888888; font-size: 8pt;")
 
     @Slot()
@@ -1158,17 +1192,18 @@ class ChatOverlay(QWidget):
         refocus_wow_async()
 
     def _update_minimized_title(self) -> None:
+        base_title = "Translation" if self.ui_language == "en" else "Traducción"
         if not self._is_minimized_in_game:
-            self.tab_btn_chat.setText("Traducción")
+            self.tab_btn_chat.setText(base_title)
             self.tab_btn_chat.setChecked(self.pages.currentIndex() == 0)
         else:
             self.tab_btn_chat.setChecked(False)
             if self._unread_while_minimized > 0:
                 self.tab_btn_chat.setText(
-                    f"Traducción ({self._unread_while_minimized})"
+                    f"{base_title} ({self._unread_while_minimized})"
                 )
             else:
-                self.tab_btn_chat.setText("Traducción")
+                self.tab_btn_chat.setText(base_title)
             if self.isVisible():
                 w = max(self.tab_btn_chat.sizeHint().width() + 14, 98)
                 self.resize(w, 24)
@@ -1185,12 +1220,16 @@ class ChatOverlay(QWidget):
 
     def _on_toggle_alt_t(self, checked: bool) -> None:
         self.alt_t_enabled = checked
-        self.btn_alt_t.setText(f"⌨️ Atajo Alt+T: {'ON' if checked else 'OFF'}")
+        prefix = "Alt+T Hotkey" if self.ui_language == "en" else "Atajo Alt+T"
+        self.btn_alt_t.setText(f"{prefix}: {'ON' if checked else 'OFF'}")
         self.save_geometry_to_config()
         self.alt_t_toggled.emit(checked)
-        self.show_status_notice(
-            f"Atajo Alt+T {'activado' if checked else 'desactivado'}"
+        notice = (
+            f"Alt+T hotkey {'enabled' if checked else 'disabled'}"
+            if self.ui_language == "en"
+            else f"Atajo Alt+T {'activado' if checked else 'desactivado'}"
         )
+        self.show_status_notice(notice)
 
     def set_paused_ui(self, paused: bool) -> None:
         """Actualiza el icono del botón de pausa en la barra superior."""
@@ -1346,32 +1385,60 @@ class ChatOverlay(QWidget):
         return "ES ➔ EN"
 
     def _get_mode_tooltip(self) -> str:
+        is_en = self.ui_language == "en"
         if self.translation_mode == "en_to_es":
-            return "Modo: EN ➔ ES (Jugador angloparlante). Clic para alternar."
+            return (
+                "Mode: EN ➔ ES (English speaker). Click to switch."
+                if is_en
+                else "Modo: EN ➔ ES (Jugador angloparlante). Clic para alternar."
+            )
         elif self.translation_mode == "auto":
-            return "Modo: Auto ⇄ (Bidireccional inteligente). Clic para alternar."
-        return "Modo: ES ➔ EN (Jugador hispanohablante). Clic para alternar."
+            return (
+                "Mode: Auto ⇄ (Smart bidirectional). Click to switch."
+                if is_en
+                else "Modo: Auto ⇄ (Bidireccional inteligente). Clic para alternar."
+            )
+        return (
+            "Mode: ES ➔ EN (Spanish speaker). Click to switch."
+            if is_en
+            else "Modo: ES ➔ EN (Jugador hispanohablante). Clic para alternar."
+        )
 
     def _get_quick_hint_text(self) -> str:
+        is_en = self.ui_language == "en"
         if self.translation_mode == "en_to_es":
-            return "Type in English to translate to gamer Spanish (Ctrl+V in WoW):"
+            return (
+                "Type in English to translate to gamer Spanish (Ctrl+V in WoW):"
+                if is_en
+                else "Escribe en inglés para traducir a español gamer (Ctrl+V en WoW):"
+            )
         elif self.translation_mode == "auto":
-            return "Detección automática (ES ⇄ EN) para traducir y copiar:"
-        return "Escribe en español para traducir a inglés gamer y copiarlo (Ctrl+V en WoW):"
+            return (
+                "Auto-detection (ES ⇄ EN) to translate and copy:"
+                if is_en
+                else "Detección automática (ES ⇄ EN) para traducir y copiar:"
+            )
+        return (
+            "Type in Spanish to translate to gamer English (Ctrl+V in WoW):"
+            if is_en
+            else "Escribe en español para traducir a inglés gamer y copiarlo (Ctrl+V en WoW):"
+        )
 
     def _get_quick_placeholder(self) -> str:
+        is_en = self.ui_language == "en"
         if self.translation_mode == "en_to_es":
             return "Ex: wait a sec, healer oom don't pull..."
         elif self.translation_mode == "auto":
-            return "Escribe en español o inglés..."
-        return "Ej: no jalen todavía, esperen un segundo..."
+            return "Type in Spanish or English..." if is_en else "Escribe en español o inglés..."
+        return "Ex: wait a sec, don't pull yet..." if is_en else "Ej: no jalen todavía, esperen un segundo..."
 
     def _get_quick_button_text(self) -> str:
+        is_en = self.ui_language == "en"
         if self.translation_mode == "en_to_es":
-            return "Translate EN ➔ ES"
+            return "Translate EN ➔ ES" if is_en else "Traducir EN ➔ ES"
         elif self.translation_mode == "auto":
-            return "Traducir y Copiar"
-        return "Traducir ES ➔ EN"
+            return "Translate & Copy" if is_en else "Traducir y Copiar"
+        return "Translate ES ➔ EN" if is_en else "Traducir ES ➔ EN"
 
     def _refresh_quick_reply_buttons(self) -> None:
         if not hasattr(self, "quick_replies_layout"):
@@ -1476,6 +1543,231 @@ class ChatOverlay(QWidget):
             else ("EN ➔ ES (English)" if mode == "en_to_es" else "Auto ⇄ (Bidireccional)")
         )
         self.show_status_notice(f"Modo de traducción: {mode_desc}")
+
+    @Slot(str)
+    def set_ui_language(self, lang: str) -> None:
+        """Cambia el idioma de la interfaz del overlay ('es' o 'en') y sincroniza la UI."""
+        if lang not in ("es", "en"):
+            lang = "es"
+        self.ui_language = lang
+        self.config["ui_language"] = lang
+        if "overlay" in self.config and isinstance(self.config["overlay"], dict):
+            self.config["overlay"]["ui_language"] = lang
+        self.save_geometry_to_config()
+        self._update_all_ui_texts()
+        self.ui_language_changed.emit(lang)
+        notice = (
+            "UI language set to English"
+            if lang == "en"
+            else "Idioma de la interfaz cambiado a Español"
+        )
+        self.show_status_notice(notice)
+
+    def _update_all_ui_texts(self) -> None:
+        """Actualiza todos los textos y tooltips de la interfaz al idioma seleccionado (ES/EN)."""
+        is_en = self.ui_language == "en"
+
+        # 1. Pestañas y Header superior
+        if hasattr(self, "tab_btn_chat"):
+            self.tab_btn_chat.setText("Translation" if is_en else "Traducción")
+            self.tab_btn_chat.setToolTip(
+                "Chat tab: Click to expand / collapse"
+                if is_en
+                else "Pestaña de chat: Clic para desplegar / plegar"
+            )
+        if hasattr(self, "tab_btn_quick"):
+            self.tab_btn_quick.setText("Translate" if is_en else "Traducir")
+            self.tab_btn_quick.setToolTip(
+                "Manual translator and clipboard copy"
+                if is_en
+                else "Traductor manual y copiado"
+            )
+        if hasattr(self, "tab_btn_settings"):
+            self.tab_btn_settings.setText("Settings" if is_en else "Ajustes")
+            self.tab_btn_settings.setToolTip(
+                "Channel filters and settings"
+                if is_en
+                else "Filtros de canal y acoplamiento"
+            )
+
+        if hasattr(self, "btn_scan"):
+            self.btn_scan.setText("Scan" if is_en else "Leer")
+            self.btn_scan.setToolTip("Scan visible chat" if is_en else "Leer chat visible")
+        if hasattr(self, "btn_clear"):
+            self.btn_clear.setText("Clear" if is_en else "Limpiar")
+            self.btn_clear.setToolTip("Clear message history" if is_en else "Limpiar historial de mensajes")
+        if hasattr(self, "btn_minimize"):
+            self.btn_minimize.setToolTip("Collapse to tab" if is_en else "Plegar a pestaña")
+        if hasattr(self, "btn_mode_toggle"):
+            self.btn_mode_toggle.setText(self._get_mode_short_label())
+            self.btn_mode_toggle.setToolTip(self._get_mode_tooltip())
+
+        # 2. Pestaña Chat
+        if hasattr(self, "btn_scroll_up"):
+            self.btn_scroll_up.setToolTip("Scroll up" if is_en else "Subir historial")
+        if hasattr(self, "btn_scroll_down"):
+            self.btn_scroll_down.setToolTip("Scroll to bottom" if is_en else "Bajar al final")
+
+        # 3. Pestaña Rápida / Escribir
+        if hasattr(self, "lbl_dir"):
+            self.lbl_dir.setText("Direction:" if is_en else "Dirección:")
+        if hasattr(self, "lbl_quick_hint"):
+            self.lbl_quick_hint.setText(self._get_quick_hint_text())
+        if hasattr(self, "quick_input"):
+            self.quick_input.setPlaceholderText(self._get_quick_placeholder())
+        if hasattr(self, "btn_send_quick"):
+            self.btn_send_quick.setText(self._get_quick_button_text())
+            self.btn_send_quick.setToolTip(
+                "Translates and copies to clipboard to paste in WoW with Ctrl+V"
+                if is_en
+                else "Traduce y lo copia al portapapeles para pegar en WoW con Ctrl+V"
+            )
+        if hasattr(self, "lbl_qr"):
+            self.lbl_qr.setText(
+                "Quick Replies (1 Click and Ctrl+V in WoW):"
+                if is_en
+                else "Respuestas Rápidas (1 Clic y Ctrl+V en WoW):"
+            )
+
+        # 4. Pestaña Ajustes
+        # Idioma UI
+        if hasattr(self, "lbl_ui_lang"):
+            self.lbl_ui_lang.setText("UI Language / Idioma de la Interfaz:")
+        if hasattr(self, "btn_ui_lang_es"):
+            self.btn_ui_lang_es.setChecked(not is_en)
+        if hasattr(self, "btn_ui_lang_en"):
+            self.btn_ui_lang_en.setChecked(is_en)
+
+        # Modo traducción
+        if hasattr(self, "lbl_mode"):
+            self.lbl_mode.setText("Translation & Language Mode:" if is_en else "Modo de Idioma y Traducción:")
+        if hasattr(self, "btn_settings_mode_es_en"):
+            self.btn_settings_mode_es_en.setText("ES ➔ EN (Spanish speaker)" if is_en else "ES ➔ EN (Español)")
+            self.btn_settings_mode_es_en.setToolTip(
+                "Spanish-speaking player: translates incoming English chat to Spanish, and translates outgoing chat with Alt+T from Spanish to English."
+                if is_en
+                else "Jugador hispanohablante: traduce mensajes entrantes de inglés a español, y traduce saliente con Alt+T de español a inglés."
+            )
+        if hasattr(self, "btn_settings_mode_en_es"):
+            self.btn_settings_mode_en_es.setText("EN ➔ ES (English speaker)" if is_en else "EN ➔ ES (English)")
+            self.btn_settings_mode_en_es.setToolTip(
+                "English player: translates incoming Spanish chat to English, and translates outgoing chat with Alt+T from English to Spanish."
+                if is_en
+                else "English player: translates incoming Spanish chat to English, and translates outgoing chat with Alt+T from English to Spanish."
+            )
+        if hasattr(self, "btn_settings_mode_auto"):
+            self.btn_settings_mode_auto.setText("Auto ⇄ (Bidirectional)" if is_en else "Auto ⇄ (Bidireccional)")
+            self.btn_settings_mode_auto.setToolTip(
+                "Automatic language detection in both directions."
+                if is_en
+                else "Detección inteligente automática en ambas direcciones."
+            )
+
+        # Canales
+        if hasattr(self, "lbl_channels"):
+            self.lbl_channels.setText(
+                "Active channels (only translates real players, ignores NPCs):"
+                if is_en
+                else "Canales activos (solo traduce jugadores reales, ignora NPCs):"
+            )
+        for group_name, btn in self._filter_buttons.items():
+            btn.setText(CHANNEL_DISPLAY_NAMES.get(self.ui_language, {}).get(group_name, group_name))
+
+        # Apariencia y Comportamiento
+        if hasattr(self, "lbl_appearance"):
+            self.lbl_appearance.setText("Appearance & Behavior:" if is_en else "Apariencia y Comportamiento:")
+        if hasattr(self, "btn_bilingual"):
+            self.btn_bilingual.setText("Bilingual (EN+ES)" if is_en else "Bilingüe (EN+ES)")
+        if hasattr(self, "btn_opacity"):
+            self.btn_opacity.setText("Background" if is_en else "Fondo")
+        if hasattr(self, "btn_autofade"):
+            self.btn_autofade.setText("Auto-Fade (35s)" if is_en else "Auto-Atenuar (35s)")
+        if hasattr(self, "btn_alt_t"):
+            self.btn_alt_t.setText(
+                f"{'Alt+T Hotkey' if is_en else 'Atajo Alt+T'}: {'ON' if self.alt_t_enabled else 'OFF'}"
+            )
+            self.btn_alt_t.setToolTip(
+                "Enable or disable the Alt+T hotkey if you prefer to use only Overlay buttons"
+                if is_en
+                else "Activa o desactiva el atajo Alt+T por si prefieres usar solo los botones del Overlay"
+            )
+
+        # Configuración WoW
+        if hasattr(self, "lbl_game"):
+            self.lbl_game.setText("WoW Configuration (Zero Configuration):" if is_en else "Configuración de WoW (Cero Configuración):")
+        if hasattr(self, "lbl_p"):
+            self.lbl_p.setText("Character:" if is_en else "Personaje:")
+        if hasattr(self, "edit_player_name"):
+            self.edit_player_name.setPlaceholderText(
+                "Your character name (e.g. Aptinstall)"
+                if is_en
+                else "Nombre de tu personaje (ej. Aptinstall)"
+            )
+        if hasattr(self, "btn_save_p"):
+            self.btn_save_p.setText("Save" if is_en else "Guardar")
+        if hasattr(self, "lbl_f"):
+            self.lbl_f.setText("WoW Folder:" if is_en else "Carpeta WoW:")
+        if hasattr(self, "btn_browse"):
+            self.btn_browse.setText("Browse..." if is_en else "Cambiar...")
+        if hasattr(self, "lbl_a"):
+            self.lbl_a.setText("WoW Addon:" if is_en else "Addon WoW:")
+        if hasattr(self, "btn_sync_addon"):
+            self.btn_sync_addon.setText("Sync Addon" if is_en else "Sincronizar Addon")
+            self.btn_sync_addon.setToolTip(
+                "Copies or updates ForeverChatLogger addon directly to Interface/AddOns/"
+                if is_en
+                else "Copia o actualiza el addon ForeverChatLogger directamente en Interface/AddOns/"
+            )
+        self._update_addon_status_label()
+
+        # Anclaje
+        if hasattr(self, "lbl_anchor"):
+            self.lbl_anchor.setText("WoW Docking (Intelligent Hiding):" if is_en else "Anclaje a WoW (Ocultación Inteligente):")
+        if hasattr(self, "btn_auto_hide"):
+            self.btn_auto_hide.setText(
+                f"{'Hide on minimize' if is_en else 'Ocultar al minimizar'}: {'ON' if self.auto_hide_on_minimize else 'OFF'}"
+            )
+            self.btn_auto_hide.setToolTip(
+                "Hides overlay when WoW is minimized to taskbar and restores it on focus"
+                if is_en
+                else "Oculta el overlay cuando WoW se minimiza a la barra de tareas y lo restaura al volver"
+            )
+        if hasattr(self, "btn_only_wow"):
+            self.btn_only_wow.setText(
+                f"{'Only with WoW active' if is_en else 'Solo con WoW activo'}: {'ON' if self.only_visible_with_wow else 'OFF'}"
+            )
+            self.btn_only_wow.setToolTip(
+                "Keeps overlay strictly inside WoW (hides when switching to Chrome/desktop)"
+                if is_en
+                else "Mantiene el overlay estrictamente dentro de WoW (se oculta al cambiar a Chrome/escritorio)"
+            )
+        if hasattr(self, "btn_autostart"):
+            self.btn_autostart.setText(
+                f"{'Start with Windows' if is_en else 'Iniciar con Windows'}: {'ON' if self.autostart_enabled else 'OFF'}"
+            )
+            self.btn_autostart.setToolTip(
+                "Silently starts translator in background on Windows boot. Appears automatically when opening WoW."
+                if is_en
+                else "Inicia el traductor silenciosamente en segundo plano al encender la PC. Aparece automáticamente cuando abres WoW."
+            )
+        if hasattr(self, "btn_snap"):
+            self.btn_snap.setText("Auto-Snap" if is_en else "Auto-Acoplar")
+            self.btn_snap.setToolTip(
+                "Detects WoW position and snaps overlay automatically over the standard in-game chat"
+                if is_en
+                else "Detecta la posición de WoW y acopla el overlay automáticamente sobre el chat estándar del juego"
+            )
+        if hasattr(self, "btn_free"):
+            self.btn_free.setText("Free Position" if is_en else "Posición Libre")
+            self.btn_free.setToolTip(
+                "Moves overlay to middle-left free area so it doesn't cover action bars or skills"
+                if is_en
+                else "Mueve el overlay al área libre media-izquierda para que no tape tus barras o habilidades"
+            )
+
+        self._update_minimized_title()
+        self._refresh_quick_reply_buttons()
+        self._render_messages()
 
     @Slot()
     def toggle_bilingual_mode(self) -> None:
@@ -1755,6 +2047,9 @@ class ChatOverlay(QWidget):
         current_disk_cfg["translation_mode"] = self.translation_mode
         overlay_cfg["translation_mode"] = self.translation_mode
         self.config["translation_mode"] = self.translation_mode
+        current_disk_cfg["ui_language"] = self.ui_language
+        overlay_cfg["ui_language"] = self.ui_language
+        self.config["ui_language"] = self.ui_language
         self.config["overlay"] = overlay_cfg
         save_config(current_disk_cfg, self.config_path)
 
@@ -1765,12 +2060,20 @@ class ChatOverlay(QWidget):
             if self.is_channel_group_enabled(m.channel)
         ]
         if not visible_msgs:
-            if self.translation_mode == "en_to_es":
-                waiting_hint = "[Waiting for Spanish player messages... / Esperando mensajes en español...]"
-            elif self.translation_mode == "auto":
-                waiting_hint = "[Esperando mensajes de chat (Auto ⇄)...]"
+            if self.ui_language == "en":
+                if self.translation_mode == "en_to_es":
+                    waiting_hint = "[Waiting for Spanish player messages... / Esperando mensajes en español...]"
+                elif self.translation_mode == "auto":
+                    waiting_hint = "[Waiting for chat messages (Auto ⇄)...]"
+                else:
+                    waiting_hint = "[Waiting for English player messages... Use top buttons or tabs]"
             else:
-                waiting_hint = "[Esperando mensajes de jugadores en inglés... Usa los botones de arriba o las pestañas]"
+                if self.translation_mode == "en_to_es":
+                    waiting_hint = "[Esperando mensajes de jugadores en español...]"
+                elif self.translation_mode == "auto":
+                    waiting_hint = "[Esperando mensajes de chat (Auto ⇄)...]"
+                else:
+                    waiting_hint = "[Esperando mensajes de jugadores en inglés... Usa los botones de arriba o las pestañas]"
             self.chat_label.setText(
                 f'<span style="color: #888888; font-style: italic;">{waiting_hint}</span>'
             )

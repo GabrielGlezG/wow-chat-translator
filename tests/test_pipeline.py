@@ -8,6 +8,7 @@ import time
 from PySide6.QtWidgets import QApplication
 import pytest
 
+from src.config import DEFAULT_CONFIG
 from src.hotkey_handler import HotkeyHandler
 from src.overlay import ChatOverlay
 from src.translator import (
@@ -359,8 +360,8 @@ def test_overlay_translation_mode_switching(qapp: QApplication, tmp_path: Path) 
     assert "EN ➔ ES" in overlay.btn_mode_toggle.text()
     assert overlay.btn_settings_mode_en_es.isChecked()
     assert overlay.btn_quick_mode_en_es.isChecked()
-    assert "Type in English" in overlay.lbl_quick_hint.text()
-    assert "Translate EN ➔ ES" in overlay.btn_send_quick.text()
+    assert "inglés" in overlay.lbl_quick_hint.text() or "English" in overlay.lbl_quick_hint.text()
+    assert "EN ➔ ES" in overlay.btn_send_quick.text()
 
     # Outgoing translation tag en en_to_es
     overlay.add_outgoing_translation("wait a sec oom", "esperen sin mana oom")
@@ -390,3 +391,58 @@ def test_hotkey_handler_bidirectional_modes() -> None:
     handler.set_translation_mode("en_to_es")
     assert handler.translation_mode == "en_to_es"
     assert handler.config["translation_mode"] == "en_to_es"
+
+
+def test_overlay_ui_language_toggle_and_button_cleanup(qapp: QApplication, tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config_lang.json"
+    overlay = ChatOverlay(config=DEFAULT_CONFIG, config_path=cfg_path)
+
+    # 1. Verificar ausencia de botones innecesarios eliminados
+    assert not hasattr(overlay, "btn_test")
+    assert not hasattr(overlay, "btn_copy")
+    assert not hasattr(overlay, "btn_copy_last")
+
+    # 2. Idioma por defecto en Español
+    assert overlay.ui_language == "es"
+    assert overlay.tab_btn_chat.text() == "Traducción"
+    assert overlay.tab_btn_quick.text() == "Traducir"
+    assert overlay.tab_btn_settings.text() == "Ajustes"
+    assert overlay.btn_scan.text() == "Leer"
+    assert overlay.btn_clear.text() == "Limpiar"
+    assert overlay.btn_ui_lang_es.isChecked() is True
+    assert overlay.btn_ui_lang_en.isChecked() is False
+    assert overlay._filter_buttons["Grupo"].text() == "Grupo"
+    assert overlay._filter_buttons["Susurro"].text() == "Susurro"
+
+    langs_emitted: list[str] = []
+    overlay.ui_language_changed.connect(langs_emitted.append)
+
+    # 3. Cambiar a Inglés (English)
+    overlay.set_ui_language("en")
+    assert overlay.ui_language == "en"
+    assert overlay.tab_btn_chat.text() == "Translation"
+    assert overlay.tab_btn_quick.text() == "Translate"
+    assert overlay.tab_btn_settings.text() == "Settings"
+    assert overlay.btn_scan.text() == "Scan"
+    assert overlay.btn_clear.text() == "Clear"
+    assert overlay.btn_ui_lang_es.isChecked() is False
+    assert overlay.btn_ui_lang_en.isChecked() is True
+    assert overlay._filter_buttons["Grupo"].text() == "Party"
+    assert overlay._filter_buttons["Susurro"].text() == "Whisper"
+    assert overlay._filter_buttons["Hermandad"].text() == "Guild"
+    assert overlay._filter_buttons["Banda"].text() == "Raid"
+    assert overlay._filter_buttons["Decir"].text() == "Say"
+
+    # 4. Cambiar de vuelta a Español
+    overlay.set_ui_language("es")
+    assert overlay.ui_language == "es"
+    assert overlay.tab_btn_chat.text() == "Traducción"
+    assert overlay.tab_btn_quick.text() == "Traducir"
+    assert overlay.tab_btn_settings.text() == "Ajustes"
+    assert overlay.btn_scan.text() == "Leer"
+    assert overlay.btn_clear.text() == "Limpiar"
+    assert overlay.btn_ui_lang_es.isChecked() is True
+    assert overlay._filter_buttons["Grupo"].text() == "Grupo"
+
+    assert langs_emitted == ["en", "es"]
+    overlay.close()

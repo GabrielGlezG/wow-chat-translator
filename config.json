@@ -2,6 +2,7 @@
   "wow_chat_log_path": "C:/Program Files (x86)/World of Warcraft/_forever_/Logs/WoWChatLog.txt",
   "player_name": "",
   "translation_mode": "es_to_en",
+  "ui_language": "es",
   "allowed_channels": [
     "Grupo",
     "Party",
@@ -76,7 +77,9 @@
     "chat_w": 450,
     "chat_h": 215,
     "auto_hide_on_minimize": true,
-    "only_visible_with_wow": true
+    "only_visible_with_wow": true,
+    "translation_mode": "es_to_en",
+    "ui_language": "es"
   },
   "llm": {
     "provider": "local",
